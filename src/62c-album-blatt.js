@@ -63,6 +63,7 @@ function albumBearbeiten(doc, danach, frisch) {
     doc.eigene = sauber.eigene;
     doc.zettel = sauber.zettel;
     doc.farbe = sauber.farbe;
+    if (sauber.altertNicht) doc.altertNicht = true; else delete doc.altertNicht;
     speichere(doc);
     albumKalenderAbgleich(doc);
     if (danach) danach();
@@ -337,6 +338,23 @@ function albumFeldEingabe(feld, stand, doc, merke) {
   const t = el('input', { type: 'text', value: stand.felder[feld.id] || '', placeholder: platz, maxlength: '1200' });
   t.addEventListener('input', () => { const v = t.value; if (v.trim()) stand.felder[feld.id] = v; else delete stand.felder[feld.id]; merke(); });
   kasten.append(t);
+  /* Beim Alter: „altert nicht“. Wer immer dreiundzwanzig ist, soll sich vom
+     Geburtsdatum nicht widersprechen lassen — VANI rechnet dann nichts aus und
+     mahnt nichts an. */
+  if (feld.id === 'alter') {
+    const zeile = el('button', { type: 'button', class: 'albb-altertnicht' + (stand.altertNicht ? ' an' : ''), 'aria-pressed': stand.altertNicht ? 'true' : 'false',
+      title: 'Das Alter bleibt, wie es im Feld steht — es wird nicht aus dem Geburtsdatum gerechnet.',
+      onclick: () => {
+        stand.altertNicht = !stand.altertNicht;
+        zeile.classList.toggle('an', !!stand.altertNicht);
+        zeile.setAttribute('aria-pressed', stand.altertNicht ? 'true' : 'false');
+        merke();
+      } },
+      el('i', { class: 'albb-haken' }, stand.altertNicht ? '✓' : ''), el('span', {}, 'Altert nicht — bleibt immer so alt'));
+    const haken = zeile.querySelector('.albb-haken');
+    zeile.addEventListener('click', () => { haken.textContent = stand.altertNicht ? '✓' : ''; });
+    kasten.append(zeile);
+  }
   return kasten;
 }
 
@@ -363,9 +381,26 @@ function albumWortschatz(gewaehlt, fertig) {
       el('button', { onclick: () => { wahl = wahl.filter((x) => x !== w); zeigeGewaehlt(); zeichne(); } }, '×')));
   };
   const umschalten = (w) => { wahl = wahl.includes(w) ? wahl.filter((x) => x !== w) : [...wahl, w]; zeigeGewaehlt(); zeichne(); };
+  /* Ein eigenes Wort anlegen. Früher ging das nur über die Eingabetaste im
+     Suchfeld — auf dem iPad kommt die nicht immer als „Enter“ an, und nichts
+     auf dem Bildschirm verriet, dass es überhaupt geht. Jetzt steht beim
+     Tippen ein Knopf da, und die Eingabetaste tut dasselbe. */
+  const eigenesDazu = () => {
+    const w = suchfeld.value.trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (!w) return;
+    const bekannt = [...ALBUM_WESEN_ALLE, ...eigene].find((x) => x.toLowerCase() === w.toLowerCase());
+    const wort = bekannt || w;
+    if (!bekannt) { albumWortMerken(wort); eigene.push(wort); }
+    if (!wahl.includes(wort)) wahl.push(wort);
+    suchfeld.value = ''; zeigeGewaehlt(); zeichne();
+  };
   const zeichne = () => {
     const q = suchfeld.value.trim().toLowerCase();
     gitter.innerHTML = '';
+    if (q && ![...ALBUM_WESEN_ALLE, ...eigene].some((w) => w.toLowerCase() === q)) {
+      gitter.append(el('button', { class: 'albw-eigenes', type: 'button', onclick: eigenesDazu },
+        '„' + suchfeld.value.trim() + '“ als eigenes Wort dazunehmen'));
+    }
     const gruppen = q
       ? [['treffer', 'Treffer', [...ALBUM_WESEN_ALLE, ...eigene].filter((w) => w.toLowerCase().includes(q))]]
       : [...ALBUM_WESEN, ...(eigene.length ? [['eigene', 'Deine eigenen', eigene]] : [])];
@@ -379,14 +414,12 @@ function albumWortschatz(gewaehlt, fertig) {
     if (!gitter.children.length) gitter.append(el('div', { class: 'albb-leer' }, 'Kein Wort passt. Schreib es und drück Enter — dann gehört es dir.'));
   };
   suchfeld.addEventListener('input', zeichne);
+  suchfeld.setAttribute('enterkeyhint', 'done');
+  suchfeld.setAttribute('autocapitalize', 'off');
   suchfeld.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Enter') return;
+    if (ev.key !== 'Enter' && ev.keyCode !== 13) return;
     ev.preventDefault();
-    const w = suchfeld.value.trim();
-    if (!w) return;
-    if (!ALBUM_WESEN_ALLE.includes(w) && !eigene.includes(w)) { albumWortMerken(w); eigene.push(w); }
-    if (!wahl.includes(w)) wahl.push(w);
-    suchfeld.value = ''; zeigeGewaehlt(); zeichne();
+    eigenesDazu();
   });
 
   const kasten = el('div', { class: 'modal albw-fenster' },

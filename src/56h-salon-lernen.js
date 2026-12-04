@@ -12,6 +12,7 @@ function lesungStand(k, jetzt = Date.now()) {
   if (!k || k.leer) return { wann: jetzt, woerter: 0, texte: 0, werke: [], figuren: [], orte: [], begriffe: [], signatur: (k && k.signatur) || '' };
   return {
     wann: jetzt, woerter: k.woerter, texte: k.texte, signatur: k.signatur,
+    kapitel: (k.kapitel || []).slice(0, 400),
     werke: (k.werke || []).map((w) => ({ name: w.name, woerter: w.woerter })),
     figuren: (k.figuren || []).map((f) => ({ name: f.name, n: f.n })),
     orte: (k.orte || []).map((o) => o.name),
@@ -33,12 +34,20 @@ function lesungVergleich(alt, neu) {
     .map((w) => ({ name: w.name, plus: w.woerter - (altWZahl.get(w.name) || 0) })).sort((x, y) => y.plus - x.plus);
   const oefter = (neu.figuren || []).filter((f) => altF.has(f.name) && f.n >= (altZahl.get(f.name) || 0) + 5)
     .map((f) => ({ name: f.name, plus: f.n - (altZahl.get(f.name) || 0) })).sort((x, y) => y.plus - x.plus);
+  /* Kapitel- und Szenenüberschriften: neu, umbenannt oder weg. Ein älterer Stand
+     kennt sie noch nicht — dann gibt es nichts zu vergleichen. */
+  let neueKapitel = [], weggefalleneKapitel = [];
+  if (Array.isArray(a.kapitel) && Array.isArray(neu.kapitel)) {
+    const altK = new Set(a.kapitel), neuK = new Set(neu.kapitel);
+    neueKapitel = neu.kapitel.filter((x) => !altK.has(x));
+    weggefalleneKapitel = a.kapitel.filter((x) => !neuK.has(x));
+  }
   const woerterPlus = (neu.woerter || 0) - (a.woerter || 0);
   const tage = a.wann ? Math.max(0, Math.round(((neu.wann || Date.now()) - a.wann) / 86400000)) : 0;
   return {
     woerterPlus, textePlus: (neu.texte || 0) - (a.texte || 0), tage,
-    neueWerke, neueFiguren, neueOrte, neueBegriffe, gewachsen, oefter,
-    etwasNeu: !!(woerterPlus > 0 || neueWerke.length || neueFiguren.length || neueOrte.length || neueBegriffe.length)
+    neueWerke, neueFiguren, neueOrte, neueBegriffe, gewachsen, oefter, neueKapitel, weggefalleneKapitel,
+    etwasNeu: !!(woerterPlus > 0 || neueWerke.length || neueFiguren.length || neueOrte.length || neueBegriffe.length || neueKapitel.length || weggefalleneKapitel.length)
   };
 }
 /* Lohnt sich das Nachlesen schon? Pur. */
@@ -71,6 +80,7 @@ function lesungNotiz(autor, v, en) {
   if (v.oefter.length) teile.push((en ? 'Louder than before: ' : 'Lauter als vorher: ') + v.oefter.slice(0, 3).map((g) => g.name + ' (+' + g.plus + ')').join(', ') + '.');
   if (v.neueOrte.length) teile.push((en ? 'New places: ' : 'Neue Orte: ') + liste(v.neueOrte) + '.');
   if (v.neueBegriffe.length) teile.push((en ? 'New words of your own: ' : 'Neue eigene Wörter: ') + liste(v.neueBegriffe) + '.');
+  if ((v.neueKapitel || []).length) teile.push((en ? 'New or renamed chapter titles: ' : 'Neue oder umbenannte Überschriften: ') + liste((v.neueKapitel || []).map((x) => x.split(' › ').pop()), 5) + '.');
   if (teile.length === 1) teile.push(en ? 'Nothing new since last time — which is also an answer.' : 'Nichts Neues seit dem letzten Mal — auch das ist eine Antwort.');
   return teile.join(' ');
 }
@@ -94,6 +104,7 @@ function salonUnterschied() {
 }
 /* Nachlesen: den Unterschied festhalten und jede Stimme etwas dazu sagen lassen. */
 function salonNachlesen() {
+  if (typeof _salonKenntnis !== 'undefined') _salonKenntnis = null;   /* frisch rechnen, nicht aus dem Gedächtnis */
   const k = typeof salonKenntnis === 'function' ? salonKenntnis() : null;
   if (!k || k.leer) { toast('Es liegt noch nichts da, das man lesen könnte.'); return null; }
   const stand = lesungStand(k);

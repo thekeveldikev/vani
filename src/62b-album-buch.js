@@ -26,7 +26,7 @@ const ALB_RECHTS = ['wesen', 'leben', 'stimme', 'welt', 'rand'];
 /* Was der Seitenkopf schon zeigt, steht nicht noch einmal als Etikett. */
 const ALB_IM_KOPF = ['geboren', 'gestorben'];
 
-let _alb = { i: 0, suche: '', offen: false, dreht: false, ordnung: 'alphabet', geschichte: '', frageSalz: 0 };
+let _alb = { i: 0, suche: '', offen: false, dreht: false, ordnung: 'alphabet', geschichte: '', frageSalz: 0, gezeichnet: -1 };
 
 /* ----- Der Raum: das Buch liegt auf dem Pult ----- */
 RENDER.album = function (haupt) {
@@ -139,6 +139,14 @@ function albumZeichne(buehne, neu, schliessen) {
   const anzahl = albumBlattAnzahl(liste);
   _alb.i = Math.max(0, Math.min(anzahl - 1, _alb.i));
 
+  /* Wird dieselbe Doppelseite noch einmal gezeichnet (Frage gewürfelt, etwas
+     gespeichert, etwas zurückgenommen), soll man das nicht merken: Scrollstand
+     der beiden Seiten merken und zurückgeben, und die Stücke nicht noch einmal
+     „wie Tinte“ einsetzen lassen — das sah aus wie ein Neuladen. */
+  const gleicheSeite = _alb.gezeichnet === _alb.i && buehne.querySelector('.alb-block');
+  const scrollStand = gleicheSeite
+    ? [...buehne.querySelectorAll('.alb-seiteninhalt')].map((x) => x.scrollTop) : [];
+  _alb.gezeichnet = _alb.i;
   buehne.innerHTML = '';
   buehne.append(albumKopfleiste(liste, neu, schliessen));
 
@@ -148,6 +156,9 @@ function albumZeichne(buehne, neu, schliessen) {
     albumSeite(_alb.i, liste, 'rechts', neu));
   buehne.append(block);
   buehne.append(albumFuss(liste, neu));
+  if (scrollStand.length) {
+    block.querySelectorAll('.alb-seiteninhalt').forEach((x, k) => { if (scrollStand[k]) x.scrollTop = scrollStand[k]; });
+  }
 
   /* Dem Buch ansehen, wie weit man ist: die Blattkanten links und rechts. */
   const stapel = albumStapel(_alb.i, anzahl);
@@ -172,7 +183,7 @@ function albumZeichne(buehne, neu, schliessen) {
   /* Die Stücke setzen sich wie Tinte — der Reihe nach, ganz kurz. */
   const stillsteht = (typeof document !== 'undefined' && document.hidden) ||
     (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  if (!stillsteht) {
+  if (!stillsteht && !gleicheSeite) {
     const stuecke = [...block.querySelectorAll('.alb-stueck')];
     stuecke.forEach((s, i) => s.style.setProperty('--n', String(Math.min(i, 18))));
     block.classList.add('setzt-sich');
@@ -453,7 +464,13 @@ function albumFrageBlock(figur, neu) {
     el('span', { class: 'alb-feldname' }, 'Eine Frage'),
     el('p', { class: 'alb-fragetext' }, frage),
     el('div', { class: 'alb-fragereihe' },
-      el('button', { class: 'alb-fragewuerfel', title: 'Eine andere Frage', onclick: () => { _alb.frageSalz++; if (neu) neu(); } }, '↻'),
+      el('button', { class: 'alb-fragewuerfel', title: 'Eine andere Frage', onclick: (ev) => {
+        /* Nur die Frage wird ausgetauscht — nicht die ganze Doppelseite. */
+        _alb.frageSalz++;
+        const block = ev && ev.currentTarget ? ev.currentTarget.closest('.alb-frage') : null;
+        if (block && block.parentNode) { const neuer = albumFrageBlock(figur, neu); neuer.classList.add('ohne-einsetzen'); block.replaceWith(neuer); }
+        else if (neu) neu();
+      } }, '↻'),
       el('button', { class: 'alb-frageschreiben', title: 'Die Antwort als Klebezettel ins Album kleben', onclick: () => albumFrageBeantworten(figur, frage, neu) }, 'antworten')));
 }
 async function albumFrageBeantworten(figur, frage, neu) {

@@ -620,6 +620,38 @@ function salonRahmen(a, i, onclick) {
     el('div', { class: 'salon-schild' }, el('b', {}, a.name), el('span', {}, [a.jahre, a.woher].filter(Boolean).join(' · '))));
 }
 
+/* ----- Der eigene Satz an der Wand -----
+   Früher kam er aus den 20 bestbewerteten Sätzen — es waren immer dieselben
+   wenigen. Jetzt liegt ein großer Vorrat aus ALLEN Texten bereit (Blätter,
+   Hefte, Szenen, Schnipsel), und jedes Betreten des Salons zieht neu daraus.
+   Der Vorrat wird nur neu gebaut, wenn sich die Texte ändern. */
+let _salonSatzVorrat = null;
+function salonEigeneSaetze() {
+  const sig = typeof kenntnisSignatur === 'function' ? kenntnisSignatur(D.docs) : '';
+  if (_salonSatzVorrat && _salonSatzVorrat.sig === sig) return _salonSatzVorrat.liste;
+  const liste = [];
+  try {
+    for (const t of kenntnisTexte(D.docs)) {
+      for (const satz of kenntnisSaetze(t.text)) {
+        const x = satz.trim();
+        if (x.length < 40 || x.length > 170) continue;
+        if (!/^[A-ZÄÖÜ„"»«(]/.test(x) || !/[.!?…“”"«]$/.test(x)) continue;
+        if (/https?:|www\./i.test(x) || kenntnisWoerter(x).length < 6) continue;
+        liste.push({ text: x, werk: t.werk, id: t.id });
+      }
+    }
+  } catch (e) {}
+  _salonSatzVorrat = { sig, liste };
+  return liste;
+}
+function salonEigenerSatz(kk) {
+  const vorrat = salonEigeneSaetze();
+  /* Der Vorrat ist die Regel; die bestbewerteten Sätze nur die Reserve. */
+  const quelle = vorrat.length >= 5 ? vorrat : ((kk && kk.saetze) || []);
+  if (!quelle.length) return null;
+  return quelle[Math.floor(Math.random() * quelle.length)];
+}
+
 /* ----- Die Kenntnis: was die Wand über die eigenen Texte weiß (56e), einmal je Stand gerechnet ----- */
 let _salonKenntnis = null;
 function salonKenntnis() {
@@ -699,9 +731,9 @@ RENDER.salon = function (haupt) {
   let eigenerRahmen = null;
   try {
     const kk = salonKenntnis();
-    if (kk && !kk.leer && (kk.saetze || []).length) {
-      const s = kk.saetze[salonHash(tagKey() + ':eigener') % Math.min(20, kk.saetze.length)];
-      eigenerRahmen = el('button', { class: 'salon-eigenerrahmen', title: 'Aus „' + s.werk + '“ — tippen öffnet die Stelle', onclick: () => { const d = D.docs.get(s.id); if (d) oeffneDoc(d); } },
+    if (kk && !kk.leer) {
+      const s = salonEigenerSatz(kk);
+      if (s) eigenerRahmen = el('button', { class: 'salon-eigenerrahmen', title: 'Aus „' + s.werk + '“ — tippen öffnet die Stelle', onclick: () => { const d = D.docs.get(s.id); if (d) oeffneDoc(d); } },
         el('i', { class: 'salon-eigenerrahmen-ecke' }),
         el('span', { class: 'se-satz' }, '„' + (s.text.length > 150 ? s.text.slice(0, 147) + ' …' : s.text) + '“'),
         el('span', { class: 'se-quelle' }, s.werk),
@@ -871,7 +903,14 @@ function salonWeltenSeite(a) {
     if (ein) for (const w of ein.werke) werke.append(el('div', { class: 'sw-werk' },
       el('b', {}, w.titel), el('small', {}, w.form + ' · ' + w.woerter.toLocaleString('de-DE') + ' Wörter · ' + w.ton),
       el('i', {}, w.kurz)));
-    if (ein) felder.werke = werke;
+    /* Und wie es jetzt auf dem Gerät aussieht — mit den Überschriften von heute. */
+    if (k && !k.leer && (k.werke || []).length) {
+      werke.append(el('div', { class: 'sw-hinweis' }, 'Jetzt auf diesem Gerät'));
+      for (const w of k.werke.slice(0, 40)) werke.append(el('div', { class: 'sw-werk' },
+        el('b', {}, w.name), el('small', {}, w.texte + (w.texte === 1 ? ' Text' : ' Texte') + ' · ' + w.woerter.toLocaleString('de-DE') + ' Wörter'),
+        (w.kapitel || []).length ? el('i', {}, (w.kapitel || []).slice(0, 12).join(' · ') + ((w.kapitel || []).length > 12 ? ' …' : '')) : null));
+    }
+    if (ein || (k && !k.leer)) felder.werke = werke;
 
     /* 3. Deine Leute — Figuren aus der Einlesung, die diese Stimme kommentiert hat */
     const leute = el('div', { class: 'sw-feld' });
@@ -948,6 +987,7 @@ function salonWeltenSeite(a) {
     const chronik = el('div', { class: 'sw-feld' });
     const baueChronik = () => {
       chronik.innerHTML = '';
+      const k0 = typeof salonKenntnis === 'function' ? salonKenntnis() : null;
       const v = typeof salonUnterschied === 'function' ? salonUnterschied() : null;
       const lesungen = typeof salonLesungen === 'function' ? salonLesungen() : [];
       if (ein) chronik.append(el('div', { class: 'sw-chronikzeile' }, el('b', {}, 'Die große Lesung'),
@@ -962,14 +1002,23 @@ function salonWeltenSeite(a) {
         const zahl = (n) => Number(n || 0).toLocaleString('de-DE');
         chronik.append(el('div', { class: 'sw-chronikzeile offen' }, el('b', {}, 'Seitdem'),
           el('small', {}, (v.woerterPlus > 0 ? '+' + zahl(v.woerterPlus) + ' Wörter' + (v.tage ? ' in ' + v.tage + (v.tage === 1 ? ' Tag' : ' Tagen') : '') : 'auf diesem Gerät: ' + zahl((salonKenntnis() || {}).woerter || 0) + ' Wörter')),
-          el('i', {}, [v.neueWerke.length ? v.neueWerke.length + (v.neueWerke.length === 1 ? ' neuer Text' : ' neue Texte') : '', v.neueFiguren.length ? v.neueFiguren.length + (v.neueFiguren.length === 1 ? ' neuer Name' : ' neue Namen') + ' (' + v.neueFiguren.slice(0, 5).join(', ') + ')' : '', v.gewachsen.length ? 'gewachsen: ' + v.gewachsen.slice(0, 3).map((g) => g.name).join(', ') : ''].filter(Boolean).join(' · ') || 'nur ein paar Wörter mehr.'),
+          el('i', {}, [v.neueWerke.length ? v.neueWerke.length + (v.neueWerke.length === 1 ? ' neuer Text' : ' neue Texte') : '', v.neueFiguren.length ? v.neueFiguren.length + (v.neueFiguren.length === 1 ? ' neuer Name' : ' neue Namen') + ' (' + v.neueFiguren.slice(0, 5).join(', ') + ')' : '', v.gewachsen.length ? 'gewachsen: ' + v.gewachsen.slice(0, 3).map((g) => g.name).join(', ') : '', (v.neueKapitel || []).length ? (v.neueKapitel.length === 1 ? 'eine neue oder umbenannte Überschrift' : v.neueKapitel.length + ' neue oder umbenannte Überschriften') : ''].filter(Boolean).join(' · ') || 'nur ein paar Wörter mehr.'),
           el('button', { class: 'knopf voll', onclick: () => {
             const erg = salonNachlesen();
             if (!erg) return;
             toast((a.anrede || a.name) + ' hat nachgelesen.', 3000);
             baueChronik();
           } }, 'Jetzt nachlesen lassen')));
-      } else if (!lesungen.length) chronik.append(el('div', { class: 'sw-hinweis' }, 'Seit der großen Lesung ist noch nichts Neues dazugekommen. Sobald du schreibst, kann die Wand nachlesen.'));
+      } else {
+        chronik.append(el('div', { class: 'sw-hinweis' }, lesungen.length || ein
+          ? 'Seit dem letzten Mal ist nichts Neues aufgefallen. Du kannst die Wand trotzdem noch einmal lesen lassen.'
+          : 'Sobald du schreibst, kann die Wand nachlesen.'));
+        if (k0 && !k0.leer) chronik.append(el('button', { class: 'knopf zart', onclick: () => {
+          if (!salonNachlesen()) return;
+          toast((a.anrede || a.name) + ' hat nachgelesen.', 3000);
+          baueChronik();
+        } }, 'Trotzdem nachlesen'));
+      }
     };
     baueChronik();
     felder.chronik = chronik;

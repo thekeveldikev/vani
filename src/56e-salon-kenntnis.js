@@ -48,16 +48,28 @@ function kenntnisTexte(docs) {
   return liste;
 }
 /* Signatur: ändert sich, wenn sich die Texte ändern. Pur. */
-function kenntnisSignatur(docs) { let n = 0, s = 0; for (const d of docs.values()) { if (d && KENNTNIS_TYPEN.includes(d.typ) && d.text) { n++; s = (s + (d.geaendert || 0) + d.text.length) % 9007199254740000; } } return n + ':' + s; }
+/* Auch Titel zählen: wer ein Kapitel, eine Szene oder das Heft umbenennt, ändert keinen Text
+   und bekam deshalb früher dieselbe Signatur zurück — die Wand rechnete nicht neu. */
+function kenntnisTitelHash(t) { let h = 0; const x = String(t || ''); for (let i = 0; i < x.length; i++) h = (h * 31 + x.charCodeAt(i)) % 1000003; return h; }
+function kenntnisSignatur(docs) {
+  let n = 0, s = 0;
+  for (const d of docs.values()) {
+    if (d && KENNTNIS_TYPEN.includes(d.typ) && d.text) {
+      const e = d.parent && docs.get ? docs.get(d.parent) : null;
+      n++; s = (s + (d.geaendert || 0) + d.text.length + kenntnisTitelHash(d.titel) * 7 + kenntnisTitelHash(e && e.titel) * 13) % 9007199254740000;
+    }
+  }
+  return n + ':' + s;
+}
 
 /* Das Sammeln: Figuren, Orte, Begriffe, Sätze, Werke, Zahlen. Pur, ohne Wörterbuch. */
 function kenntnisSammeln(docs, { statsTage = null, jetzt = Date.now() } = {}) {
   const texte = kenntnisTexte(docs);
-  const k = { texte: texte.length, woerter: texte.reduce((n, t) => n + t.woerter, 0), werke: [], figuren: [], orte: [], begriffe: [], saetze: [], zeit: {}, signatur: kenntnisSignatur(docs), leer: !texte.length };
+  const k = { texte: texte.length, woerter: texte.reduce((n, t) => n + t.woerter, 0), kapitel: [...new Set(texte.filter((t) => t.titel).map((t) => t.werk + ' › ' + t.titel))], werke: [], figuren: [], orte: [], begriffe: [], saetze: [], zeit: {}, signatur: kenntnisSignatur(docs), leer: !texte.length };
   if (!texte.length) return k;
   /* Werke */
   const werke = new Map();
-  for (const t of texte) { const w = werke.get(t.werk) || { name: t.werk, woerter: 0, texte: 0, zuletzt: 0, erster: null }; w.woerter += t.woerter; w.texte++; w.zuletzt = Math.max(w.zuletzt, t.geaendert); if (!w.erster) w.erster = kenntnisSaetze(t.text)[0] || ''; werke.set(t.werk, w); }
+  for (const t of texte) { const w = werke.get(t.werk) || { name: t.werk, woerter: 0, texte: 0, zuletzt: 0, erster: null, kapitel: [] }; if (t.titel && !w.kapitel.includes(t.titel)) w.kapitel.push(t.titel); w.woerter += t.woerter; w.texte++; w.zuletzt = Math.max(w.zuletzt, t.geaendert); if (!w.erster) w.erster = kenntnisSaetze(t.text)[0] || ''; werke.set(t.werk, w); }
   k.werke = [...werke.values()].sort((a, b) => b.woerter - a.woerter);
   /* Durch alle Sätze: Kandidaten zählen */
   const kand = new Map();   /* Wort → { n, score, verbDanach, artikelDavor, genitiv, vokativ, werke:Map, erster, beispiele, begleiter:Map, verben:Map, dialog } */

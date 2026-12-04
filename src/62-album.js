@@ -170,6 +170,9 @@ function saubereAlbumFigur(f) {
   const raus = { name: String(f.name || f.titel || '').slice(0, 120).trim(), felder: {}, eigene: [], zettel: [], farbe: '' };
   if (/^#[0-9a-f]{6}$/i.test(String(f.farbe || ''))) raus.farbe = String(f.farbe);
   if (f.bild) raus.bild = String(f.bild).slice(0, 500);
+  /* Manche Figuren altern nicht: sie sind und bleiben 23. Dann zählt das
+     Alter-Feld, und aus dem Geburtsdatum wird nichts gerechnet oder gemahnt. */
+  if (f.altertNicht === true) raus.altertNicht = true;
   if (Array.isArray(f.striche) && typeof saubereStricheEinfach === 'function') {
     const st = saubereStricheEinfach(f.striche);
     if (st.length) raus.striche = st;
@@ -364,6 +367,7 @@ function albumRegister(liste) {
 
 /* ----- Das Alter, wenn ein Geburtsdatum dasteht ----- */
 function albumAlterText(f, stichtag) {
+  if (f && f.altertNicht) return '';
   const g = (f.felder || {}).geboren;
   if (!g || typeof kalAlter !== 'function' || !kalGueltig(g)) return '';
   const t = (f.felder || {}).gestorben;
@@ -471,7 +475,7 @@ function albumWidersprueche(f, liste) {
      „heute“ aber der falsche Bezugspunkt: die Geschichte spielt ja nicht
      jetzt. Deshalb schweigt VANI, sobald dabei ein unmögliches Alter
      herauskommt — dann stimmt nicht das Feld nicht, sondern die Annahme. */
-  if (g && felder.alter && typeof kalAlter === 'function' && kalGueltig(g)) {
+  if (!f.altertNicht && g && felder.alter && typeof kalAlter === 'function' && kalGueltig(g)) {
     const zahl = parseInt(String(felder.alter).replace(/\D+/g, ''), 10);
     const tot = t && kalGueltig(t);
     const a = kalAlter(g, tot ? t : kalHeute());

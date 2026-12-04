@@ -101,7 +101,8 @@ function albumAbschrift(f, neuerName) {
     felder,
     eigene: q.eigene.map((e) => ({ name: e.name, wert: e.wert, gruppe: e.gruppe })),
     zettel: q.zettel.map((z) => ({ text: z.text, ton: z.ton })),
-    farbe: q.farbe
+    farbe: q.farbe,
+    ...(q.altertNicht ? { altertNicht: true } : {})
   };
 }
 
